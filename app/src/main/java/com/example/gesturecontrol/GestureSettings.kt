@@ -22,8 +22,7 @@ enum class Sensitivity(val label: String, val fingerHoldMs: Long, val thumbHoldM
 
 enum class ControlMode(val label: String) {
     GESTURE("Gesture Mode"),
-    CURSOR("Cursor Mode"),
-    KEYBOARD("Keyboard Mode")
+    CURSOR("Cursor Mode")
 }
 
 object GestureSettings {

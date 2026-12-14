@@ -254,10 +254,9 @@ class CameraService : LifecycleService() {
             cursorPose = 0
             return
         }
-        when (GestureSettings.controlMode(this)) {
-            ControlMode.CURSOR -> { hideKeyboard(); onCursorFrame(hands[0]); return }
-            ControlMode.KEYBOARD -> { removeCursor(); onKeyboardFrame(hands); return }
-            ControlMode.GESTURE -> hideKeyboard()
+        if (GestureSettings.controlMode(this) == ControlMode.CURSOR) {
+            onCursorFrame(hands[0])
+            return
         }
         removeCursor()
         //
@@ -432,112 +431,6 @@ class CameraService : LifecycleService() {
         }
     }
 
-    // ---- Keyboard Mode: table typing, fingertip (nail) tracking ----
-    private var keyboardView: View? = null
-    private var typedText = ""
-    private var highlightKey = ""
-    private var lastTipY = -1f
-    private var lastTipZ = 0f
-    private var lastKeyAt = 0L
-    private val keyRows = listOf("QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM")
-
-    private fun keyAt(nx: Float, ny: Float): String {
-        // Keyboard occupies lower half; map fingertip into rows.
-        val row = ((ny - 0.45f) / 0.16f).toInt()
-        if (row !in keyRows.indices) return if (ny > 0.93f) "SPACE" else ""
-        val keys = keyRows[row]
-        val col = (nx * keys.length).toInt().coerceIn(0, keys.length - 1)
-        return keys[col].toString()
-    }
-
-    private fun onKeyboardFrame(hands: List<List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark>>) {
-        val now = SystemClock.uptimeMillis()
-        // Most accurate fingertip: index tip (nail), smoothed.
-        val lm = hands[0]
-        val tip = lm[8]
-        val nx = 1f - tip.x()
-        val ny = tip.y()
-        val key = keyAt(nx, ny)
-        highlightKey = key
-        // Tap = fingertip quickly dips down (table tap) then stops; also pinch types.
-        val vy = if (lastTipY >= 0f) ny - lastTipY else 0f
-        val vz = tip.z() - lastTipZ
-        val pinch = kotlin.math.hypot((lm[4].x()-lm[8].x()).toDouble(), (lm[4].y()-lm[8].y()).toDouble()) < 0.04
-        if (key.isNotEmpty() && now - lastKeyAt > 280L && (vy > 0.028f || pinch)) {
-            lastKeyAt = now
-            typedText += if (key == "SPACE") " " else key.lowercase()
-            announce("⌨️ " + if (key == "SPACE") "Space" else key)
-            GestureAccessibilityService.instance?.typeText(typedText)
-        }
-        lastTipY = ny; lastTipZ = tip.z()
-        statusText = "Keyboard Mode — Tap fingertip on table to type"
-        main.post { showKeyboard() }
-    }
-
-    private fun showKeyboard() {
-        if (!Settings.canDrawOverlays(this)) return
-        val wm = getSystemService(WindowManager::class.java) ?: return
-        windowManager = wm
-        if (keyboardView == null) {
-            val view = object : View(this) {
-                private val bg = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                    color = 0xD90B1226.toInt() }
-                private val keyPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                    color = 0x33FFFFFF }
-                private val hotPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                    color = 0xFF38BDF8.toInt() }
-                private val textPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                    color = android.graphics.Color.WHITE
-                    textAlign = android.graphics.Paint.Align.CENTER
-                    typeface = android.graphics.Typeface.DEFAULT_BOLD }
-                override fun onDraw(canvas: android.graphics.Canvas) {
-                    canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), dp(24).toFloat(), dp(24).toFloat(), bg)
-                    textPaint.textSize = dp(15).toFloat()
-                    canvas.drawText(typedText.takeLast(34).ifEmpty { "Type on the table..." },
-                        width / 2f, dp(28).toFloat(), textPaint)
-                    val top = dp(44).toFloat()
-                    val rowH = (height - top - dp(52)) / 3f
-                    keyRows.forEachIndexed { r, keys ->
-                        val kw = width.toFloat() / keys.length
-                        keys.forEachIndexed { i, ch ->
-                            val left = i * kw + dp(3); val right = (i + 1) * kw - dp(3)
-                            val t = top + r * rowH + dp(3); val b = top + (r + 1) * rowH - dp(3)
-                            canvas.drawRoundRect(left, t, right, b, dp(10).toFloat(), dp(10).toFloat(),
-                                if (highlightKey == ch.toString()) hotPaint else keyPaint)
-                            textPaint.textSize = dp(17).toFloat()
-                            canvas.drawText(ch.toString(), (left + right) / 2f, (t + b) / 2f + dp(6), textPaint)
-                        }
-                    }
-                    val st = height - dp(46).toFloat()
-                    canvas.drawRoundRect(width * 0.25f, st, width * 0.75f, height - dp(8).toFloat(),
-                        dp(12).toFloat(), dp(12).toFloat(),
-                        if (highlightKey == "SPACE") hotPaint else keyPaint)
-                    textPaint.textSize = dp(14).toFloat()
-                    canvas.drawText("SPACE", width / 2f, height - dp(22).toFloat(), textPaint)
-                }
-            }
-            val metrics = resources.displayMetrics
-            val params = WindowManager.LayoutParams(
-                metrics.widthPixels - dp(20), (metrics.heightPixels * 0.42f).toInt(),
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-                PixelFormat.TRANSLUCENT
-            ).apply { gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; y = dp(90) }
-            keyboardView = view
-            try { wm.addView(view, params) } catch (_: Exception) { keyboardView = null; return }
-        }
-        keyboardView?.invalidate()
-    }
-
-    private fun hideKeyboard() {
-        val view = keyboardView ?: return
-        main.post {
-            try { windowManager?.removeView(view) } catch (_: Exception) {}
-            if (keyboardView === view) keyboardView = null
-        }
-    }
-
     private fun showCursor(x: Float, y: Float) {
         if (!Settings.canDrawOverlays(this)) return
         val wm = getSystemService(WindowManager::class.java) ?: return
@@ -557,13 +450,13 @@ class CameraService : LifecycleService() {
                 override fun onDraw(canvas: android.graphics.Canvas) {
                     // Classic mouse pointer arrow; tip at top-left = click point.
                     val path = android.graphics.Path().apply {
-                        moveTo(dp(4).toFloat(), dp(2).toFloat())
-                        lineTo(dp(4).toFloat(), dp(30).toFloat())
-                        lineTo(dp(12).toFloat(), dp(23).toFloat())
-                        lineTo(dp(17).toFloat(), dp(34).toFloat())
-                        lineTo(dp(22).toFloat(), dp(32).toFloat())
-                        lineTo(dp(17).toFloat(), dp(21).toFloat())
-                        lineTo(dp(27).toFloat(), dp(21).toFloat())
+                        moveTo(dp(2).toFloat(), dp(1).toFloat())
+                        lineTo(dp(2).toFloat(), dp(18).toFloat())
+                        lineTo(dp(7).toFloat(), dp(14).toFloat())
+                        lineTo(dp(10).toFloat(), dp(20).toFloat())
+                        lineTo(dp(13).toFloat(), dp(19).toFloat())
+                        lineTo(dp(10).toFloat(), dp(12).toFloat())
+                        lineTo(dp(16).toFloat(), dp(12).toFloat())
                         close()
                     }
                     canvas.drawPath(path, fill)
@@ -571,7 +464,7 @@ class CameraService : LifecycleService() {
                 }
             }.apply { elevation = dp(10).toFloat() }
             val params = WindowManager.LayoutParams(
-                dp(32), dp(38),
+                dp(19), dp(23),
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
@@ -582,8 +475,8 @@ class CameraService : LifecycleService() {
             try { wm.addView(view, params) } catch (_: Exception) { cursor = null; return }
         }
         cursorParams?.let { params ->
-            params.x = (x - dp(4)).toInt()
-            params.y = (y - dp(2)).toInt()
+            params.x = (x - dp(2)).toInt()
+            params.y = (y - dp(1)).toInt()
             try { wm.updateViewLayout(cursor, params) } catch (_: Exception) {}
         }
     }
