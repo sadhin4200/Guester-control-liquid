@@ -57,6 +57,35 @@ class GestureAccessibilityService : AccessibilityService() {
         handler.postDelayed({ tap(x, y) }, 130L)
     }
 
+    // Accurate drag: one continuous stroke, continued segment by segment.
+    private var dragStroke: GestureDescription.StrokeDescription? = null
+    private var dragX = 0f
+    private var dragY = 0f
+
+    fun dragStart(x: Float, y: Float) {
+        dragX = x; dragY = y
+        val path = Path().apply { moveTo(x, y); lineTo(x + 1f, y + 1f) }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, 16L, true)
+        dragStroke = stroke
+        dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+    }
+
+    fun dragMove(x: Float, y: Float) {
+        val prev = dragStroke ?: return
+        val path = Path().apply { moveTo(dragX, dragY); lineTo(x, y) }
+        val stroke = prev.continueStroke(path, 0L, 16L, true)
+        dragStroke = stroke; dragX = x; dragY = y
+        dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+    }
+
+    fun dragEnd(x: Float, y: Float) {
+        val prev = dragStroke ?: return
+        val path = Path().apply { moveTo(dragX, dragY); lineTo(x, y) }
+        val stroke = prev.continueStroke(path, 0L, 16L, false)
+        dragStroke = null
+        dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+    }
+
     private fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, duration: Long) {
         val path = Path().apply {
             moveTo(x1, y1)

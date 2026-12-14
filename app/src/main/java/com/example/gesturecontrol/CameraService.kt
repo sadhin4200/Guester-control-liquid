@@ -90,6 +90,7 @@ class CameraService : LifecycleService() {
     private var cursorPoseSince = 0L
     private var cursorPoseFired = false
     private var cursorActive = true
+    private var dragging = false
     private var fistStillSince = 0L
     private var lastFistX = -1f
     private var lastFistY = -1f
@@ -383,7 +384,19 @@ class CameraService : LifecycleService() {
             return
         }
 
-        if (pose == 1) {
+        // Pinch (thumb + index together) = drag; release pinch = drop.
+        val pinchDist = kotlin.math.hypot(
+            (lm[4].x() - lm[8].x()).toDouble(), (lm[4].y() - lm[8].y()).toDouble()).toFloat()
+        if (!dragging && pinchDist < 0.045f) {
+            dragging = true
+            GestureAccessibilityService.instance?.dragStart(cursorX, cursorY)
+            announce("🤏 Drag")
+        } else if (dragging && pinchDist > 0.085f) {
+            dragging = false
+            GestureAccessibilityService.instance?.dragEnd(cursorX, cursorY)
+            announce("🤏 Drop")
+        }
+        if (dragging || pose == 1) {
             // Move with the hand centre; mirror X for the front camera.
             val centre = lm[9]
             // High sensitivity: a small hand movement covers the whole screen.
@@ -396,9 +409,10 @@ class CameraService : LifecycleService() {
             val alpha = if (dist > 220f) 0.95f else if (dist > 70f) 0.80f else 0.58f
             cursorX += (targetX - cursorX) * alpha
             cursorY += (targetY - cursorY) * alpha
+            if (dragging) GestureAccessibilityService.instance?.dragMove(cursorX, cursorY)
         }
 
-        statusText = "Cursor Active — Fist moves, 1 finger clicks, 2 fingers back"
+        statusText = "Cursor Active — Fist moves, pinch drags, 1 finger clicks, 2 fingers back"
         main.post { showCursor(cursorX, cursorY) }
 
         if (!cursorPoseFired && now - cursorPoseSince >= 100L) {
