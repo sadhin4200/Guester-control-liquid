@@ -1,0 +1,424 @@
+package com.example.gesturecontrol
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.Matrix
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import android.util.Size
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.WindowManager
+import android.widget.TextView
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.LifecycleService
+import com.google.mediapipe.framework.image.BitmapImageBuilder
+import com.google.mediapipe.tasks.core.BaseOptions
+import com.google.mediapipe.tasks.core.Delegate
+import com.google.mediapipe.tasks.vision.core.RunningMode
+import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
+import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import kotlin.math.abs
+
+/**
+ * সামনের ক্যামেরা চালিয়ে হাত শনাক্ত করে, ইশারা পেলে Accessibility সার্ভিসকে কাজ করতে বলে।
+ * স্ক্রিনে একটা ভাসমান বাটন থাকে: চাপলে বিরতি/চালু, লম্বা চাপলে পুরো বন্ধ।
+ */
+class CameraService : LifecycleService() {
+
+    companion object {
+        const val ACTION_STOP = "com.example.gesturecontrol.STOP"
+        private const val CHANNEL_ID = "gesture_control"
+        private const val NOTIFICATION_ID = 42
+        private const val FRAME_INTERVAL_MS = 40L      // ~25 fps cap
+        private const val INFERENCE_TIMEOUT_MS = 1000L // safety reset if a result is lost
+
+        @Volatile var isRunning = false
+        @Volatile var statusText = "বন্ধ আছে"
+        @Volatile var lastGestureLabel = "—"
+        @Volatile var lastGestureAt = 0L
+        @Volatile var gestureCount = 0
+        @Volatile var startedAt = 0L
+    }
+
+    private val detector = HandGestureDetector()
+    private val main = Handler(Looper.getMainLooper())
+    private lateinit var cameraExecutor: ExecutorService
+
+    private var handLandmarker: HandLandmarker? = null
+    private var cameraProvider: ProcessCameraProvider? = null
+    @Volatile private var paused = false
+    private var started = false
+
+    // Fast path: one inference at a time, capped frame rate, no queue build-up.
+    @Volatile private var inferenceInFlight = false
+    @Volatile private var inferenceStartedAt = 0L
+    private var lastFrameAt = 0L
+
+    private var windowManager: WindowManager? = null
+    private var pill: TextView? = null
+    private var pillParams: WindowManager.LayoutParams? = null
+    private var pillOverride: String? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        cameraExecutor = Executors.newSingleThreadExecutor()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        super.onStartCommand(intent, flags, startId)
+        if (intent?.action == ACTION_STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        startForegroundWithNotification()
+        if (!started) {
+            started = true
+            startEverything()
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        isRunning = false
+        startedAt = 0L
+        statusText = "বন্ধ আছে"
+        main.removeCallbacksAndMessages(null)
+        removePill()
+        try { cameraProvider?.unbindAll() } catch (_: Exception) {}
+        try { handLandmarker?.close() } catch (_: Exception) {}
+        handLandmarker = null
+        cameraExecutor.shutdown()
+        super.onDestroy()
+    }
+
+    // ---------------------------------------------------------------- শুরু
+
+    private fun startEverything() {
+        isRunning = true
+        gestureCount = 0
+        startedAt = SystemClock.elapsedRealtime()
+        statusText = "ক্যামেরা চালু হচ্ছে…"
+        showPill()
+        cameraExecutor.execute {
+            try {
+                handLandmarker = createHandLandmarker()
+                main.post { startCamera() }
+            } catch (e: Exception) {
+                statusText = "মডেল লোড হয়নি: ${e.message}"
+                main.post { stopSelf() }
+            }
+        }
+    }
+
+    private fun createHandLandmarker(): HandLandmarker {
+        return try {
+            buildLandmarker(Delegate.GPU)
+        } catch (_: Exception) {
+            buildLandmarker(Delegate.CPU)
+        }
+    }
+
+    private fun buildLandmarker(delegate: Delegate): HandLandmarker {
+        val base = BaseOptions.builder()
+            .setModelAssetPath("hand_landmarker.task")
+            .setDelegate(delegate)
+            .build()
+        val options = HandLandmarker.HandLandmarkerOptions.builder()
+            .setBaseOptions(base)
+            .setRunningMode(RunningMode.LIVE_STREAM)
+            .setNumHands(1)
+            .setMinHandDetectionConfidence(0.5f)
+            .setMinHandPresenceConfidence(0.5f)
+            .setMinTrackingConfidence(0.5f)
+            .setResultListener { result, _ -> onHandResult(result) }
+            .setErrorListener { e -> inferenceInFlight = false; statusText = "ত্রুটি: ${e.message}" }
+            .build()
+        return HandLandmarker.createFromOptions(this, options)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun startCamera() {
+        val future = ProcessCameraProvider.getInstance(this)
+        future.addListener({
+            try {
+                val provider = future.get()
+                cameraProvider = provider
+                val analysis = ImageAnalysis.Builder()
+                    .setTargetResolution(Size(480, 360))
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+                    .build()
+                analysis.setAnalyzer(cameraExecutor) { proxy -> analyse(proxy) }
+                provider.unbindAll()
+                provider.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, analysis)
+                statusText = "চালু — হাত দেখান"
+            } catch (e: Exception) {
+                statusText = "ক্যামেরা চালু হয়নি: ${e.message}"
+                stopSelf()
+            }
+        }, ContextCompat.getMainExecutor(this))
+    }
+
+    // ---------------------------------------------------------------- ফ্রেম
+
+    private fun analyse(proxy: ImageProxy) {
+        try {
+            val now = SystemClock.uptimeMillis()
+            if (paused) return
+            if (now - lastFrameAt < FRAME_INTERVAL_MS) return
+            if (inferenceInFlight && now - inferenceStartedAt < INFERENCE_TIMEOUT_MS) return
+            val landmarker = handLandmarker ?: return
+            lastFrameAt = now
+            inferenceInFlight = true
+            inferenceStartedAt = now
+            val bitmap = toBitmap(proxy)
+            if (bitmap == null) {
+                inferenceInFlight = false
+                return
+            }
+            val image = BitmapImageBuilder(bitmap).build()
+            landmarker.detectAsync(image, now)
+        } catch (e: Exception) {
+            inferenceInFlight = false
+            statusText = "ত্রুটি: ${e.message}"
+        } finally {
+            proxy.close()
+        }
+    }
+
+    private fun toBitmap(proxy: ImageProxy): Bitmap? {
+        val plane = proxy.planes.firstOrNull() ?: return null
+        val buffer = plane.buffer
+        val pixelStride = plane.pixelStride
+        val rowPadding = plane.rowStride - pixelStride * proxy.width
+        val padded = Bitmap.createBitmap(
+            proxy.width + rowPadding / pixelStride, proxy.height, Bitmap.Config.ARGB_8888
+        )
+        buffer.rewind()
+        padded.copyPixelsFromBuffer(buffer)
+        val cropped = if (rowPadding == 0) padded
+        else Bitmap.createBitmap(padded, 0, 0, proxy.width, proxy.height)
+
+        val rotation = proxy.imageInfo.rotationDegrees
+        if (rotation == 0) return cropped
+        val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
+        val rotated = Bitmap.createBitmap(cropped, 0, 0, cropped.width, cropped.height, matrix, true)
+        if (rotated !== cropped) cropped.recycle()
+        if (cropped !== padded) padded.recycle()
+        return rotated
+    }
+
+    private fun onHandResult(result: HandLandmarkerResult) {
+        inferenceInFlight = false
+        if (paused) return
+        val hands = result.landmarks()
+        if (hands.isEmpty()) {
+            detector.onNoHand()
+            return
+        }
+        // Customize করা sensitivity লাইভ প্রয়োগ হয়
+        val sensitivity = GestureSettings.sensitivity(this)
+        detector.fingerHoldMs = sensitivity.fingerHoldMs
+        detector.thumbHoldMs = sensitivity.thumbHoldMs
+        detector.cooldownMs = sensitivity.cooldownMs
+
+        val gesture = detector.onLandmarks(hands[0], SystemClock.uptimeMillis()) ?: return
+        val accessibility = GestureAccessibilityService.instance
+        val icon = when (gesture) {
+            HandGesture.SCROLL_UP -> "☝️"
+            HandGesture.SCROLL_DOWN -> "✌️"
+            HandGesture.THUMBS_UP -> "👍"
+            HandGesture.FIST -> "✊"
+            HandGesture.PALM_HOLD -> "✋"
+        }
+        // ব্যবহারকারীর বেছে নেওয়া action অনুযায়ী কাজ
+        when (val action = GestureSettings.actionFor(this, gesture)) {
+            GestureAction.SCROLL_UP -> { accessibility?.swipeUp(); announce("$icon ${action.label}") }
+            GestureAction.SCROLL_DOWN -> { accessibility?.swipeDown(); announce("$icon ${action.label}") }
+            GestureAction.LIKE -> { accessibility?.doubleTapCenter(); announce("$icon ${action.label}") }
+            GestureAction.PAUSE_PLAY -> { accessibility?.tapCenter(); announce("$icon ${action.label}") }
+            GestureAction.MODE_TOGGLE -> {
+                val on = detector.toggleMode()
+                announce("$icon জেসচার মোড ${if (on) "চালু" else "বন্ধ"}")
+            }
+            GestureAction.NONE -> announce("$icon বন্ধ রাখা আছে")
+        }
+        if (accessibility == null && gesture != HandGesture.PALM_HOLD) {
+            statusText = "Accessibility সার্ভিস চালু নেই — সেটিংস থেকে চালু করুন"
+        }
+    }
+
+    private fun announce(label: String) {
+        gestureCount++
+        lastGestureLabel = label
+        lastGestureAt = SystemClock.elapsedRealtime()
+        main.post {
+            pillOverride = label.substringBefore(' ')
+            updatePill()
+            main.removeCallbacks(clearOverride)
+            main.postDelayed(clearOverride, 900L)
+        }
+    }
+
+    private val clearOverride = Runnable {
+        pillOverride = null
+        updatePill()
+    }
+
+    // ---------------------------------------------------------------- নোটিফিকেশন
+
+    private fun startForegroundWithNotification() {
+        val manager = getSystemService(NotificationManager::class.java)
+        val channel = NotificationChannel(CHANNEL_ID, "Gesture Control", NotificationManager.IMPORTANCE_LOW)
+        channel.description = "হাতের ইশারা শনাক্তকরণ চলছে"
+        manager?.createNotificationChannel(channel)
+
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
+        val stopIntent = Intent(this, CameraService::class.java).setAction(ACTION_STOP)
+        val stop = PendingIntent.getService(this, 1, stopIntent, PendingIntent.FLAG_IMMUTABLE)
+
+        val notification: Notification = Notification.Builder(this, CHANNEL_ID)
+            .setContentTitle("Gesture Control চালু আছে")
+            .setContentText("১ আঙুল = স্ক্রল আপ · ২ আঙুল = স্ক্রল ডাউন")
+            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setContentIntent(open)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "বন্ধ করুন", stop)
+            .setOngoing(true)
+            .build()
+
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    // ---------------------------------------------------------------- ভাসমান বাটন
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun showPill() {
+        if (pill != null || !Settings.canDrawOverlays(this)) return
+        val wm = getSystemService(WindowManager::class.java) ?: return
+        windowManager = wm
+
+        val view = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(0xFFFFFFFF.toInt())
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            elevation = dp(8).toFloat()
+        }
+        pill = view
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = dp(16)
+            y = dp(120)
+        }
+        pillParams = params
+
+        var downX = 0f
+        var downY = 0f
+        var startX = 0
+        var startY = 0
+        var moved = false
+        var longPressed = false
+        val longPress = Runnable {
+            if (!moved) {
+                longPressed = true
+                stopSelf()
+            }
+        }
+        view.setOnTouchListener { v, e ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = e.rawX; downY = e.rawY
+                    startX = params.x; startY = params.y
+                    moved = false; longPressed = false
+                    main.postDelayed(longPress, 700L)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - downX
+                    val dy = e.rawY - downY
+                    if (abs(dx) > dp(8) || abs(dy) > dp(8)) {
+                        moved = true
+                        main.removeCallbacks(longPress)
+                    }
+                    if (moved) {
+                        params.x = (startX + dx).toInt()
+                        params.y = (startY + dy).toInt()
+                        try { wm.updateViewLayout(v, params) } catch (_: Exception) {}
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    main.removeCallbacks(longPress)
+                    if (!moved && !longPressed) togglePause()
+                    true
+                }
+                else -> false
+            }
+        }
+
+        try {
+            wm.addView(view, params)
+            updatePill()
+        } catch (_: Exception) {
+            pill = null
+        }
+    }
+
+    private fun togglePause() {
+        paused = !paused
+        if (paused) detector.onNoHand()
+        statusText = if (paused) "বিরতিতে" else "চালু — হাত দেখান"
+        updatePill()
+    }
+
+    private fun updatePill() {
+        val view = pill ?: return
+        view.text = pillOverride ?: if (paused) "▶ START" else "■ STOP"
+        view.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(999).toFloat()
+            setColor(if (paused) 0xB310B981.toInt() else 0xB3F43F5E.toInt())
+            setStroke(dp(1), 0xB3FFFFFF.toInt())
+        }
+    }
+
+    private fun removePill() {
+        val view = pill ?: return
+        try { windowManager?.removeView(view) } catch (_: Exception) {}
+        pill = null
+    }
+}
