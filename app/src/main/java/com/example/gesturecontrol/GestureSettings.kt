@@ -22,7 +22,8 @@ enum class Sensitivity(val label: String, val fingerHoldMs: Long, val thumbHoldM
 
 enum class ControlMode(val label: String) {
     GESTURE("Gesture Mode"),
-    CURSOR("Cursor Mode")
+    CURSOR("Cursor Mode"),
+    KEYBOARD("Keyboard Mode")
 }
 
 object GestureSettings {
@@ -81,11 +82,8 @@ object GestureSettings {
     }
 
     fun cycleControlMode(context: Context): ControlMode {
-        val next = if (controlMode(context) == ControlMode.GESTURE) {
-            ControlMode.CURSOR
-        } else {
-            ControlMode.GESTURE
-        }
+        val modes = ControlMode.values()
+        val next = modes[(controlMode(context).ordinal + 1) % modes.size]
         prefs(context).edit().putString("control_mode", next.name).apply()
         return next
     }

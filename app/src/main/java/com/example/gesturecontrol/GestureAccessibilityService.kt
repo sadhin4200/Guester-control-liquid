@@ -46,6 +46,18 @@ class GestureAccessibilityService : AccessibilityService() {
 
     fun tapAt(x: Float, y: Float) = tap(x, y)
 
+    /** Types into the focused text field, if any. */
+    fun typeText(text: String) {
+        val node = rootInActiveWindow?.findFocus(
+            android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT) ?: return
+        val args = android.os.Bundle().apply {
+            putCharSequence(
+                android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                text)
+        }
+        node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+    }
+
     fun goBack() {
         performGlobalAction(GLOBAL_ACTION_BACK)
     }
