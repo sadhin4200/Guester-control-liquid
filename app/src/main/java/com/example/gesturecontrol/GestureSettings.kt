@@ -2,14 +2,16 @@ package com.example.gesturecontrol
 
 import android.content.Context
 
-/** কোন ইশারায় কোন কাজ হবে — ব্যবহারকারী নিজে বদলাতে পারেন। */
+/** User-customizable mapping from gestures to actions. */
 enum class GestureAction(val label: String) {
-    SCROLL_UP("স্ক্রল আপ · পরের ভিডিও"),
-    SCROLL_DOWN("স্ক্রল ডাউন · আগের ভিডিও"),
-    LIKE("লাইক (ডাবল-ট্যাপ)"),
-    PAUSE_PLAY("পজ / প্লে"),
-    MODE_TOGGLE("জেসচার মোড চালু/বন্ধ"),
-    NONE("বন্ধ (কিছু হবে না)")
+    SCROLL_UP("Scroll Up · Next"),
+    SCROLL_DOWN("Scroll Down · Previous"),
+    LIKE("Like (Double Tap)"),
+    PAUSE_PLAY("Pause / Play"),
+    MODE_TOGGLE("Gesture Mode On/Off"),
+    VOLUME_UP("Volume Up (Hold)"),
+    VOLUME_DOWN("Volume Down (Hold)"),
+    NONE("Disabled (No Action)")
 }
 
 enum class Sensitivity(val label: String, val fingerHoldMs: Long, val thumbHoldMs: Long, val cooldownMs: Long) {
@@ -28,22 +30,30 @@ object GestureSettings {
         HandGesture.SCROLL_DOWN -> GestureAction.SCROLL_DOWN
         HandGesture.THUMBS_UP -> GestureAction.LIKE
         HandGesture.FIST -> GestureAction.PAUSE_PLAY
-        HandGesture.PALM_HOLD -> GestureAction.MODE_TOGGLE
+        HandGesture.PALM_HOLD -> GestureAction.VOLUME_UP
+        HandGesture.THREE_FINGERS -> GestureAction.VOLUME_DOWN
     }
 
     fun actionFor(context: Context, gesture: HandGesture): GestureAction {
         val saved = prefs(context).getString(key(gesture), null)
-        return GestureAction.values().firstOrNull { it.name == saved } ?: defaultAction(gesture)
+        val action = GestureAction.values().firstOrNull { it.name == saved } ?: defaultAction(gesture)
+        // The palm gesture no longer toggles gesture mode; it raises the volume.
+        return if (gesture == HandGesture.PALM_HOLD && action == GestureAction.MODE_TOGGLE) {
+            GestureAction.VOLUME_UP
+        } else {
+            action
+        }
     }
 
     fun setAction(context: Context, gesture: HandGesture, action: GestureAction) {
         prefs(context).edit().putString(key(gesture), action.name).apply()
     }
 
-    /** পরের অপশনে যায় (UI-তে ট্যাপ করলে)। */
+    /** Cycles to the next option when tapped in the UI. */
     fun cycleAction(context: Context, gesture: HandGesture): GestureAction {
-        val all = GestureAction.values()
-        val next = all[(actionFor(context, gesture).ordinal + 1) % all.size]
+        val all = GestureAction.values().filter { it != GestureAction.MODE_TOGGLE }
+        val current = actionFor(context, gesture)
+        val next = all[(all.indexOf(current).coerceAtLeast(0) + 1) % all.size]
         setAction(context, gesture, next)
         return next
     }

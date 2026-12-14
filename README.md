@@ -1,50 +1,63 @@
 # Gesture Control — Liquid
 
-হাতের ইশারায় Facebook / Instagram **Reels** ও YouTube **Shorts** চালানোর Android অ্যাপ।
-সামনের ক্যামেরা হাত শনাক্ত করে (MediaPipe Hand Landmarker, ফোনের ভেতরেই প্রসেসিং হয়),
-আর Accessibility সার্ভিস স্ক্রিনে সোয়াইপ/ট্যাপ করে দেয় — ফোন ছোঁয়ার দরকার নেই।
+A professional Android application for hands-free phone control using hand
+gestures. The front camera detects hand movements with MediaPipe Hand
+Landmarker — processed entirely on-device — and an Accessibility service
+performs the corresponding scroll, tap and like actions. No need to touch
+the screen.
 
-## ড্যাশবোর্ড
-- iOS-স্টাইল **Liquid Glass** থিম: অরোরা গ্রেডিয়েন্টের উপর ফ্রস্টেড গ্লাস কার্ড, ক্যাপসুল বাটন
-- লাইভ স্ট্যাটাস, মোট ইশারার সংখ্যা, সেশন সময় ও সেটআপ চেকলিস্ট (0/3 → 3/3)
+## Dashboard
+- iOS-style **Liquid Glass** theme: frosted-glass cards and capsule buttons
+  over an aurora gradient
+- Live status, total gesture count, session time and a setup checklist
 
-## ইশারা
-| ইশারা | কাজ |
+## Gestures
+| Gesture | Action |
 |---|---|
-| ☝️ ১ আঙুল | স্ক্রল আপ (পরের ভিডিও) |
-| ✌️ ২ আঙুল | স্ক্রল ডাউন (আগের ভিডিও) |
-| 👍 থাম্বস আপ | লাইক (ডাবল-ট্যাপ) |
-| ✊ মুঠো | পজ / প্লে |
-| ✋ তালু স্থির | জেসচার মোড চালু/বন্ধ |
+| ☝️ One finger | Scroll up |
+| ✌️ Two fingers | Scroll down |
+| 👍 Thumbs up | Like (double tap) |
+| ✊ Fist | Pause / play |
+| ✋ Open palm hold | Volume up (gradual, while held) |
+| 🤟 Three fingers hold | Volume down (gradual, while held) |
 
-ভাসমান গ্লাস বাটন: চাপলে বিরতি/চালু, টেনে সরানো যায়, লম্বা চাপে পুরো বন্ধ।
+A floating glass button is available while the service runs: tap to pause,
+drag to move, long-press to stop.
 
-## Customize
-- ড্যাশবোর্ডের **Gesture Customize** অংশে যেকোনো ইশারায় ট্যাপ করলেই তার কাজ বদলে যায়
-  (স্ক্রল আপ/ডাউন, লাইক, পজ/প্লে, মোড চালু/বন্ধ, অথবা পুরোপুরি বন্ধ)।
-- **Sensitivity**: Fast / Normal / Relaxed — ট্যাপ করে বদলান, চলমান অবস্থাতেও সঙ্গে সঙ্গে কার্যকর।
-- সেটিংস ফোনে সেভ থাকে; **Default সেটিংসে ফিরুন** চাপলে আগের নিয়মে ফিরে যায়।
+## Customization
+- Tap any gesture in the **Gesture Customization** section to change its
+  action (scroll up/down, like, pause/play, volume up, or disabled).
+- **Sensitivity**: Fast / Normal / Relaxed — applied instantly, even while
+  the service is running.
+- Settings are saved on the device; reset to defaults at any time.
 
-## দ্রুত কাজের জন্য
-- GPU ডেলিগেট আগে, না পারলে CPU
-- 480×360 অ্যানালিসিস ফ্রেম, ~25 fps ক্যাপ, একবারে একটাই ইনফারেন্স (পুরনো ফ্রেম ফেলে দেওয়া হয়)
-- ছোট হোল্ড-টাইম ও কুলডাউন, যাতে ইশারা দিলেই সঙ্গে সঙ্গে রেসপন্স আসে
+## Performance
+- GPU delegate first, CPU fallback
+- 480×360 analysis frames, ~25 fps cap, single inference at a time with
+  stale frames dropped
+- Short hold times and cooldown for immediate, accurate response
 
-## APK বানানো (GitHub দিয়ে)
-1. এই repo-র **Actions** ট্যাব → **Build APK** → **Run workflow** (push করলেও নিজে নিজে চলে)।
-2. Run শেষ হলে নিচে **Artifacts → GestureControl-debug-apk** ডাউনলোড করুন, ভেতরে `app-debug.apk`।
-3. ফোনে APK ইনস্টল করে অ্যাপ খুলুন: ক্যামেরা পারমিশন দিন → Accessibility সার্ভিসে
-   **Gesture Control** চালু করুন → (ঐচ্ছিক) ভাসমান বাটনের পারমিশন দিন → **START** চাপুন।
-4. Reels খুলে ক্যামেরার দিকে হাত দেখান।
+## Build the APK (GitHub Actions)
+1. Open the **Actions** tab → **Build APK** → **Run workflow**
+   (it also runs automatically on every push).
+2. When the run finishes, download **Artifacts →
+   GestureControl-debug-apk** and extract `app-debug.apk`.
+3. Install the APK, grant the camera permission, enable **Gesture Control**
+   in Accessibility settings, optionally allow the floating button, then
+   tap **START**.
 
-> হ্যান্ড মডেল (`hand_landmarker.task`) repo-তে রাখা হয়নি; GitHub Actions বিল্ডের সময়
-> নিজে ডাউনলোড করে নেয়। Android Studio-তে বানাতে চাইলে মডেল ফাইলটা
-> `app/src/main/assets/`-এ রাখতে হবে (JDK 17, Gradle 8.7)।
+> The hand model (`hand_landmarker.task`) is downloaded automatically during
+> the GitHub Actions build. For a local Android Studio build, place the model
+> in `app/src/main/assets/` (JDK 17, Gradle 8.7).
 
-## 👨‍💻 About the Builder
+## About the Developer
 
-**Sadhin** — একজন builder। মাথায় আইডিয়া এলে সেটাকে বাস্তব অ্যাপে রূপ দিতে ভালোবাসেন।
-Gesture Control বানানো হয়েছে যাতে ফোন না ছুঁয়েই, শুধু হাতের ইশারায় Reels দেখা যায়।
-ছোট ছোট সমস্যার সহজ, সুন্দর আর দ্রুত সমাধান বানানোই তাঁর কাজ।
+**MD SADIQUL ISLAM** — App Developer & Builder
 
-GitHub: [@sadhin4200](https://github.com/sadhin4200)
+Degree student (2nd year) at Gaibandha Govt. College. I build practical
+Android applications that solve everyday problems with clean design, fast
+performance and a polished user experience. Gesture Control reflects my focus
+on accessible, hands-free interaction powered by on-device machine learning.
+
+- Email: mdsadikul0islam@gmail.com
+- GitHub: [@sadhin4200](https://github.com/sadhin4200)

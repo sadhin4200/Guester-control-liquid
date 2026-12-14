@@ -13,8 +13,8 @@ android {
         applicationId = "com.example.gesturecontrol"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "2.3"
+        versionCode = 6
+        versionName = "3.0"
     }
 
     buildTypes {
@@ -42,9 +42,11 @@ dependencies {
 
 // App logo is stored as base64 text (brand/logo.png.b64); decode it at
 // configuration time so the resource exists before AAPT runs.
-val logoB64 = file("../brand/logo.png.b64")
-if (logoB64.exists()) {
-    val logoPng = file("src/main/res/drawable-nodpi/logo.png")
-    logoPng.parentFile.mkdirs()
-    logoPng.writeBytes(Base64.getMimeDecoder().decode(logoB64.readText()))
+for (name in listOf("logo", "about")) {
+    val b64 = file("../brand/$name.png.b64")
+    if (b64.exists()) {
+        val png = file("src/main/res/drawable-nodpi/$name.png")
+        png.parentFile.mkdirs()
+        png.writeBytes(Base64.getMimeDecoder().decode(b64.readText()))
+    }
 }

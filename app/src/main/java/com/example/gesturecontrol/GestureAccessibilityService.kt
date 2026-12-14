@@ -7,7 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 
-/** স্ক্রিনে স্বয়ংক্রিয়ভাবে সোয়াইপ ও ট্যাপ করে। */
+/** Performs automatic swipes and taps on the screen. */
 class GestureAccessibilityService : AccessibilityService() {
 
     companion object {
@@ -36,10 +36,10 @@ class GestureAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    /** আঙুল নিচ থেকে উপরে টানে -> পরের ভিডিও */
+    /** Swipes up to move to the next item. */
     fun swipeUp() = swipe(screenW / 2f, screenH * 0.78f, screenW / 2f, screenH * 0.22f, 90L)
 
-    /** আঙুল উপর থেকে নিচে টানে -> আগের ভিডিও */
+    /** Swipes down to move to the previous item. */
     fun swipeDown() = swipe(screenW / 2f, screenH * 0.22f, screenW / 2f, screenH * 0.78f, 90L)
 
     fun tapCenter() = tap(screenW / 2f, screenH / 2f)

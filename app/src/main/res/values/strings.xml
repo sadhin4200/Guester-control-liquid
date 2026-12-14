@@ -1,4 +1,4 @@
 <resources>
     <string name="app_name">Gesture Control</string>
-    <string name="accessibility_desc">হাতের ইশারায় স্ক্রল, ট্যাপ ও লাইক করার জন্য এই সার্ভিস দরকার।</string>
+    <string name="accessibility_desc">This service performs scroll, tap and like actions from your hand gestures.</string>
 </resources>

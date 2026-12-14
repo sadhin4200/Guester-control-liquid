@@ -9,6 +9,7 @@ import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.graphics.PixelFormat
+import android.media.AudioManager
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -39,8 +40,8 @@ import java.util.concurrent.Executors
 import kotlin.math.abs
 
 /**
- * সামনের ক্যামেরা চালিয়ে হাত শনাক্ত করে, ইশারা পেলে Accessibility সার্ভিসকে কাজ করতে বলে।
- * স্ক্রিনে একটা ভাসমান বাটন থাকে: চাপলে বিরতি/চালু, লম্বা চাপলে পুরো বন্ধ।
+ *
+ *
  */
 class CameraService : LifecycleService() {
 
@@ -52,7 +53,7 @@ class CameraService : LifecycleService() {
         private const val INFERENCE_TIMEOUT_MS = 1000L // safety reset if a result is lost
 
         @Volatile var isRunning = false
-        @Volatile var statusText = "বন্ধ আছে"
+        @Volatile var statusText = "Stopped"
         @Volatile var lastGestureLabel = "—"
         @Volatile var lastGestureAt = 0L
         @Volatile var gestureCount = 0
@@ -100,7 +101,7 @@ class CameraService : LifecycleService() {
     override fun onDestroy() {
         isRunning = false
         startedAt = 0L
-        statusText = "বন্ধ আছে"
+        statusText = "Stopped"
         main.removeCallbacksAndMessages(null)
         removePill()
         try { cameraProvider?.unbindAll() } catch (_: Exception) {}
@@ -110,20 +111,20 @@ class CameraService : LifecycleService() {
         super.onDestroy()
     }
 
-    // ---------------------------------------------------------------- শুরু
+    // ----------------------------------------------------------------
 
     private fun startEverything() {
         isRunning = true
         gestureCount = 0
         startedAt = SystemClock.elapsedRealtime()
-        statusText = "ক্যামেরা চালু হচ্ছে…"
+        statusText = "Starting camera…"
         showPill()
         cameraExecutor.execute {
             try {
                 handLandmarker = createHandLandmarker()
                 main.post { startCamera() }
             } catch (e: Exception) {
-                statusText = "মডেল লোড হয়নি: ${e.message}"
+                statusText = "Model failed to load: ${e.message}"
                 main.post { stopSelf() }
             }
         }
@@ -150,7 +151,7 @@ class CameraService : LifecycleService() {
             .setMinHandPresenceConfidence(0.5f)
             .setMinTrackingConfidence(0.5f)
             .setResultListener { result, _ -> onHandResult(result) }
-            .setErrorListener { e -> inferenceInFlight = false; statusText = "ত্রুটি: ${e.message}" }
+            .setErrorListener { e -> inferenceInFlight = false; statusText = "Error: ${e.message}" }
             .build()
         return HandLandmarker.createFromOptions(this, options)
     }
@@ -170,15 +171,15 @@ class CameraService : LifecycleService() {
                 analysis.setAnalyzer(cameraExecutor) { proxy -> analyse(proxy) }
                 provider.unbindAll()
                 provider.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, analysis)
-                statusText = "চালু — হাত দেখান"
+                statusText = "Active — Show your hand"
             } catch (e: Exception) {
-                statusText = "ক্যামেরা চালু হয়নি: ${e.message}"
+                statusText = "Camera failed to start: ${e.message}"
                 stopSelf()
             }
         }, ContextCompat.getMainExecutor(this))
     }
 
-    // ---------------------------------------------------------------- ফ্রেম
+    // ----------------------------------------------------------------
 
     private fun analyse(proxy: ImageProxy) {
         try {
@@ -199,7 +200,7 @@ class CameraService : LifecycleService() {
             landmarker.detectAsync(image, now)
         } catch (e: Exception) {
             inferenceInFlight = false
-            statusText = "ত্রুটি: ${e.message}"
+            statusText = "Error: ${e.message}"
         } finally {
             proxy.close()
         }
@@ -235,11 +236,17 @@ class CameraService : LifecycleService() {
             detector.onNoHand()
             return
         }
-        // Customize করা sensitivity লাইভ প্রয়োগ হয়
+        //
         val sensitivity = GestureSettings.sensitivity(this)
         detector.fingerHoldMs = sensitivity.fingerHoldMs
         detector.thumbHoldMs = sensitivity.thumbHoldMs
         detector.cooldownMs = sensitivity.cooldownMs
+        detector.palmRepeatMs =
+            if (GestureSettings.actionFor(this, HandGesture.PALM_HOLD) == GestureAction.VOLUME_UP) {
+                450L
+            } else {
+                0L
+            }
 
         val gesture = detector.onLandmarks(hands[0], SystemClock.uptimeMillis()) ?: return
         val accessibility = GestureAccessibilityService.instance
@@ -249,21 +256,40 @@ class CameraService : LifecycleService() {
             HandGesture.THUMBS_UP -> "👍"
             HandGesture.FIST -> "✊"
             HandGesture.PALM_HOLD -> "✋"
+            HandGesture.THREE_FINGERS -> "🤟"
         }
-        // ব্যবহারকারীর বেছে নেওয়া action অনুযায়ী কাজ
+        //
         when (val action = GestureSettings.actionFor(this, gesture)) {
             GestureAction.SCROLL_UP -> { accessibility?.swipeUp(); announce("$icon ${action.label}") }
             GestureAction.SCROLL_DOWN -> { accessibility?.swipeDown(); announce("$icon ${action.label}") }
             GestureAction.LIKE -> { accessibility?.doubleTapCenter(); announce("$icon ${action.label}") }
             GestureAction.PAUSE_PLAY -> { accessibility?.tapCenter(); announce("$icon ${action.label}") }
+            GestureAction.VOLUME_UP -> {
+                val audio = getSystemService(AudioManager::class.java)
+                audio?.adjustStreamVolume(
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.ADJUST_RAISE,
+                    AudioManager.FLAG_SHOW_UI
+                )
+                announce("$icon Volume Up")
+            }
+            GestureAction.VOLUME_DOWN -> {
+                val audio = getSystemService(AudioManager::class.java)
+                audio?.adjustStreamVolume(
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.ADJUST_LOWER,
+                    AudioManager.FLAG_SHOW_UI
+                )
+                announce("$icon Volume Down")
+            }
             GestureAction.MODE_TOGGLE -> {
                 val on = detector.toggleMode()
-                announce("$icon জেসচার মোড ${if (on) "চালু" else "বন্ধ"}")
+                announce("$icon Gesture mode ${if (on) "On" else "Off"}")
             }
-            GestureAction.NONE -> announce("$icon বন্ধ রাখা আছে")
+            GestureAction.NONE -> announce("$icon is disabled")
         }
         if (accessibility == null && gesture != HandGesture.PALM_HOLD) {
-            statusText = "Accessibility সার্ভিস চালু নেই — সেটিংস থেকে চালু করুন"
+            statusText = "Accessibility service is off — enable it in Settings"
         }
     }
 
@@ -284,12 +310,12 @@ class CameraService : LifecycleService() {
         updatePill()
     }
 
-    // ---------------------------------------------------------------- নোটিফিকেশন
+    // ----------------------------------------------------------------
 
     private fun startForegroundWithNotification() {
         val manager = getSystemService(NotificationManager::class.java)
         val channel = NotificationChannel(CHANNEL_ID, "Gesture Control", NotificationManager.IMPORTANCE_LOW)
-        channel.description = "হাতের ইশারা শনাক্তকরণ চলছে"
+        channel.description = "Hand gesture detection is running"
         manager?.createNotificationChannel(channel)
 
         val open = PendingIntent.getActivity(
@@ -299,11 +325,11 @@ class CameraService : LifecycleService() {
         val stop = PendingIntent.getService(this, 1, stopIntent, PendingIntent.FLAG_IMMUTABLE)
 
         val notification: Notification = Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("Gesture Control চালু আছে")
-            .setContentText("১ আঙুল = স্ক্রল আপ · ২ আঙুল = স্ক্রল ডাউন")
+            .setContentTitle("Gesture Control is active")
+            .setContentText("One finger = Scroll Up · Two fingers = Scroll Down")
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .setContentIntent(open)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "বন্ধ করুন", stop)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stop)
             .setOngoing(true)
             .build()
 
@@ -314,7 +340,7 @@ class CameraService : LifecycleService() {
         }
     }
 
-    // ---------------------------------------------------------------- ভাসমান বাটন
+    // ----------------------------------------------------------------
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
@@ -401,7 +427,7 @@ class CameraService : LifecycleService() {
     private fun togglePause() {
         paused = !paused
         if (paused) detector.onNoHand()
-        statusText = if (paused) "বিরতিতে" else "চালু — হাত দেখান"
+        statusText = if (paused) "Paused" else "Active — Show your hand"
         updatePill()
     }
 

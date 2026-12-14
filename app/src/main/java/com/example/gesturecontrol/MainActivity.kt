@@ -20,6 +20,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -169,14 +170,14 @@ class MainActivity : Activity() {
             elevation = dp(12).toFloat()
         }
         hero.addView(label("✋  GESTURE CONTROL  ·  LIQUID", 12f, 0xFFE0F2FE.toInt(), true))
-        hero.addView(label("Reels, হাতের ইশারায়", 28f, Color.WHITE, true), lp(8))
+        hero.addView(label("Control by Hand Gesture", 28f, Color.WHITE, true), lp(8))
         hero.addView(
-            label("ফোন না ছুঁয়ে ক্যামেরার সামনে হাত দেখান — স্ক্রল, লাইক আর পজ হবে ইশারাতেই।", 14f, 0xFFE8EEFF.toInt()),
+            label("Control your phone hands-free. Show a hand gesture to the camera to scroll, like, pause and more.", 14f, 0xFFE8EEFF.toInt()),
             lp(6)
         )
         root.addView(hero)
 
-        // স্ট্যাটাস কার্ড
+        //
         val status = card()
         val statusRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -184,11 +185,11 @@ class MainActivity : Activity() {
         }
         statusDot = View(this).apply { background = rounded(MUTED, 6) }
         statusRow.addView(statusDot, LinearLayout.LayoutParams(dp(12), dp(12)))
-        statusLabel = label("বন্ধ আছে", 18f, TEXT, true)
+        statusLabel = label("Stopped", 18f, TEXT, true)
         statusRow.addView(statusLabel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             .apply { leftMargin = dp(12) })
         status.addView(statusRow)
-        lastLabel = label("শেষ ইশারা: —", 13f, MUTED)
+        lastLabel = label("Last gesture: —", 13f, MUTED)
         status.addView(lastLabel, lp(8))
         startButton = pillButton("▶  START", 0xCC38BDF8.toInt(), Color.WHITE, 56)
         startButton.setOnClickListener { toggleService() }
@@ -197,43 +198,44 @@ class MainActivity : Activity() {
 
         // Dashboard stats
         val stats = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        statGestures = addStat(stats, "0", "মোট ইশারা")
-        statSession = addStat(stats, "00:00", "সেশন সময়")
-        statMode = addStat(stats, "OFF", "মোড")
+        statGestures = addStat(stats, "0", "Total Gestures")
+        statSession = addStat(stats, "00:00", "Session Time")
+        statMode = addStat(stats, "OFF", "Mode")
         root.addView(stats, lp(14))
 
-        // সেটআপ কার্ড
+        //
         val setup = card()
         val setupHead = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        setupHead.addView(label("সেটআপ চেকলিস্ট", 16f, TEXT, true),
+        setupHead.addView(label("Setup Checklist", 16f, TEXT, true),
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        setupProgress = label("0/3 সম্পন্ন", 12.5f, ACCENT, true)
+        setupProgress = label("0/3 complete", 12.5f, ACCENT, true)
         setupHead.addView(setupProgress)
         setup.addView(setupHead)
-        camRow = addSetupRow(setup, "১. ক্যামেরা পারমিশন", "দিন") { requestPerms() }
-        accRow = addSetupRow(setup, "২. Accessibility সার্ভিস", "চালু করুন") {
+        camRow = addSetupRow(setup, "1. Camera Permission", "Allow") { requestPerms() }
+        accRow = addSetupRow(setup, "2. Accessibility Service", "Enable") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            toast("তালিকা থেকে Gesture Control বেছে চালু করুন")
+            toast("Select Gesture Control from the list and turn it on")
         }
-        overlayRow = addSetupRow(setup, "৩. ভাসমান বাটন (ঐচ্ছিক)", "দিন") {
+        overlayRow = addSetupRow(setup, "3. Floating Button (Optional)", "Allow") {
             startActivity(
                 Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
             )
         }
         root.addView(setup, lp(14))
 
-        // Customize: প্রতিটা ইশারায় ট্যাপ করলে action বদলে যায়
+        //
         val gestures = card()
-        gestures.addView(label("Gesture Customize", 16f, TEXT, true))
-        gestures.addView(label("কোনো ইশারায় ট্যাপ করুন — তার কাজ বদলে যাবে। সেটিংস সেভ হয়ে থাকে।", 12.5f, MUTED), lp(4))
-        gestures.addView(customizeRow("☝️", "১ আঙুল", HandGesture.SCROLL_UP), lp(12))
-        gestures.addView(customizeRow("✌️", "২ আঙুল", HandGesture.SCROLL_DOWN), lp(12))
-        gestures.addView(customizeRow("👍", "থাম্বস আপ", HandGesture.THUMBS_UP), lp(12))
-        gestures.addView(customizeRow("✊", "মুঠো", HandGesture.FIST), lp(12))
-        gestures.addView(customizeRow("✋", "তালু স্থির", HandGesture.PALM_HOLD), lp(12))
+        gestures.addView(label("Gesture Customization", 16f, TEXT, true))
+        gestures.addView(label("Tap any gesture to change its action. Your settings are saved automatically.", 12.5f, MUTED), lp(4))
+        gestures.addView(customizeRow("☝️", "One Finger", HandGesture.SCROLL_UP), lp(12))
+        gestures.addView(customizeRow("✌️", "Two Fingers", HandGesture.SCROLL_DOWN), lp(12))
+        gestures.addView(customizeRow("👍", "Thumbs Up", HandGesture.THUMBS_UP), lp(12))
+        gestures.addView(customizeRow("✊", "Fist", HandGesture.FIST), lp(12))
+        gestures.addView(customizeRow("✋", "Open Palm Hold", HandGesture.PALM_HOLD), lp(12))
+        gestures.addView(customizeRow("🤟", "Three Fingers Hold", HandGesture.THREE_FINGERS), lp(12))
 
         sensitivityButton = pillButton("", 0x33FFFFFF.toInt(), TEXT, 46)
         sensitivityButton.setOnClickListener {
@@ -243,34 +245,60 @@ class MainActivity : Activity() {
         }
         gestures.addView(sensitivityButton, lp(16))
 
-        val resetButton = pillButton("↺  Default সেটিংসে ফিরুন", 0x1AFFFFFF.toInt(), MUTED, 42)
+        val resetButton = pillButton("↺  Reset to Defaults", 0x1AFFFFFF.toInt(), MUTED, 42)
         resetButton.setOnClickListener {
             GestureSettings.reset(this)
             refreshCustomize()
-            toast("Default সেটিংস ফিরে এসেছে")
+            toast("Default settings restored")
         }
         gestures.addView(resetButton, lp(10))
         root.addView(gestures, lp(14))
 
-        // About the builder
+        // About the developer
         val about = card()
-        about.addView(label("👨‍💻  About the Builder", 16f, TEXT, true))
-        about.addView(label("Sadhin", 22f, TEXT, true), lp(10))
+        about.addView(label("About the Developer", 16f, TEXT, true))
+        val aboutRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val photo = ImageView(this).apply {
+            setImageResource(R.drawable.about)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = glass(24)
+            clipToOutline = true
+            elevation = dp(6).toFloat()
+            contentDescription = "MD SADIQUL ISLAM"
+        }
+        aboutRow.addView(photo, LinearLayout.LayoutParams(dp(92), dp(92)))
+        val aboutTexts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        aboutTexts.addView(label("MD SADIQUL ISLAM", 19f, TEXT, true))
+        aboutTexts.addView(label("App Developer & Builder", 13f, ACCENT, true), lp(3))
+        aboutTexts.addView(
+            label("Degree Student (2nd Year)\nGaibandha Govt. College", 12.5f, MUTED), lp(6)
+        )
+        aboutRow.addView(
+            aboutTexts,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { leftMargin = dp(16) }
+        )
+        about.addView(aboutRow, lp(14))
         about.addView(
             label(
-                "আমি Sadhin — একজন builder। মাথায় আইডিয়া এলে সেটাকে বাস্তব অ্যাপে রূপ দিতে ভালোবাসি। " +
-                    "Gesture Control বানিয়েছি যাতে ফোন না ছুঁয়েই, শুধু হাতের ইশারায় Reels দেখা যায়। " +
-                    "ছোট ছোট সমস্যার সহজ, সুন্দর আর দ্রুত সমাধান বানানোই আমার কাজ।",
+                "I build practical Android applications that solve everyday problems " +
+                    "with clean design, fast performance and a polished user experience. " +
+                    "Gesture Control reflects my focus on accessible, hands-free interaction " +
+                    "powered by on-device machine learning.",
                 13.5f, MUTED
-            ), lp(6)
+            ), lp(14)
         )
-        about.addView(label("GitHub · github.com/sadhin4200", 12.5f, ACCENT, true), lp(10))
+        about.addView(label("Email · mdsadikul0islam@gmail.com", 12.5f, ACCENT, true), lp(10))
+        about.addView(label("GitHub · github.com/sadhin4200", 12.5f, ACCENT, true), lp(4))
         root.addView(about, lp(14))
 
         root.addView(
             label(
-                "টিপস: ফোনটা একটু দূরে রেখে ক্যামেরার দিকে হাত দেখান। ইশারাটা আধ সেকেন্ড ধরে রাখুন। " +
-                    "ভালো আলোতে সবচেয়ে দ্রুত কাজ করে। ভাসমান বাটন চেপে বিরতি, লম্বা চাপ দিলে পুরোপুরি বন্ধ।",
+                "Tip: Hold your hand in view of the front camera and keep each gesture steady for a moment. " +
+                    "Detection works best in good lighting. Tap the floating button to pause; long-press to stop.",
                 12.5f, MUTED
             ), lp(16)
         )
@@ -366,21 +394,21 @@ class MainActivity : Activity() {
         return row
     }
 
-    // ------------------------------------------------------------ অবস্থা
+    // ----------------------------------------------------------------
 
     private fun hasCamera() =
         checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
     private fun refresh() {
         val running = CameraService.isRunning
-        statusLabel.text = if (running) CameraService.statusText else "বন্ধ আছে"
+        statusLabel.text = if (running) CameraService.statusText else "Stopped"
         statusDot.background = rounded(if (running) GREEN else MUTED, 6)
         setPulse(running)
 
         val at = CameraService.lastGestureAt
-        lastLabel.text = if (at == 0L) "শেষ ইশারা: —" else {
+        lastLabel.text = if (at == 0L) "Last gesture: —" else {
             val secs = (SystemClock.elapsedRealtime() - at) / 1000
-            "শেষ ইশারা: ${CameraService.lastGestureLabel}  ·  $secs সেকেন্ড আগে"
+            "Last gesture: ${CameraService.lastGestureLabel}  ·  $secs seconds ago"
         }
 
         startButton.text = if (running) "■  STOP" else "▶  START"
@@ -393,7 +421,7 @@ class MainActivity : Activity() {
         applyRow(accRow, accOk)
         applyRow(overlayRow, overlayOk)
         val done = listOf(camOk, accOk, overlayOk).count { it }
-        setupProgress.text = "$done/3 সম্পন্ন"
+        setupProgress.text = "$done/3 complete"
         setupProgress.setTextColor(if (done == 3) GREEN else ACCENT)
 
         statGestures.text = CameraService.gestureCount.toString()
@@ -427,7 +455,7 @@ class MainActivity : Activity() {
         }
     }
 
-    // ------------------------------------------------------------ কাজ
+    // ----------------------------------------------------------------
 
     private fun toggleService() {
         if (CameraService.isRunning) {
@@ -439,7 +467,7 @@ class MainActivity : Activity() {
             return
         }
         if (!GestureAccessibilityService.isRunning) {
-            toast("Accessibility সার্ভিস চালু না থাকলে স্ক্রল/লাইক হবে না")
+            toast("Enable the Accessibility service for scroll and like actions")
         }
         ContextCompat.startForegroundService(this, Intent(this, CameraService::class.java))
     }
@@ -454,8 +482,8 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_PERMS) {
-            if (hasCamera()) toast("ক্যামেরা পারমিশন পাওয়া গেছে — এবার START চাপুন")
-            else toast("ক্যামেরা পারমিশন ছাড়া চলবে না")
+            if (hasCamera()) toast("Camera permission granted — tap START")
+            else toast("Camera permission is required")
         }
     }
 

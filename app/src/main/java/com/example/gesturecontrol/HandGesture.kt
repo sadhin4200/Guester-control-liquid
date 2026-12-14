@@ -1,9 +1,10 @@
 package com.example.gesturecontrol
 
 enum class HandGesture {
-    THUMBS_UP,   // লাইক (ডাবল-ট্যাপ)
-    SCROLL_UP,   // ১ আঙুল  -> পরের ভিডিও
-    SCROLL_DOWN, // ২ আঙুল  -> আগের ভিডিও
-    FIST,        // পজ / প্লে
-    PALM_HOLD    // জেসচার মোড চালু/বন্ধ
+    SCROLL_UP,     // One finger
+    SCROLL_DOWN,   // Two fingers
+    THUMBS_UP,     // Thumbs up
+    FIST,          // Fist
+    PALM_HOLD,     // Open palm hold
+    THREE_FINGERS  // Three fingers hold
 }
