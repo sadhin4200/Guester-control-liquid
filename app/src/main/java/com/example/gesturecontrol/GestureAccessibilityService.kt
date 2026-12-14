@@ -44,6 +44,12 @@ class GestureAccessibilityService : AccessibilityService() {
 
     fun tapCenter() = tap(screenW / 2f, screenH / 2f)
 
+    fun tapAt(x: Float, y: Float) = tap(x, y)
+
+    fun goBack() {
+        performGlobalAction(GLOBAL_ACTION_BACK)
+    }
+
     fun doubleTapCenter() {
         val x = screenW / 2f
         val y = screenH / 2f

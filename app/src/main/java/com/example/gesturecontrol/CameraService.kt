@@ -22,6 +22,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowManager
+import android.view.View
 import android.widget.TextView
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
@@ -38,6 +39,7 @@ import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import kotlin.math.abs
+import kotlin.math.hypot
 
 /**
  *
@@ -79,6 +81,19 @@ class CameraService : LifecycleService() {
     private var pillParams: WindowManager.LayoutParams? = null
     private var pillOverride: String? = null
 
+    // Cursor mode state
+    private var cursor: View? = null
+    private var cursorParams: WindowManager.LayoutParams? = null
+    private var cursorX = -1f
+    private var cursorY = -1f
+    private var cursorPose = 0
+    private var cursorPoseSince = 0L
+    private var cursorPoseFired = false
+    private var cursorActive = true
+    private var fistStillSince = 0L
+    private var lastFistX = -1f
+    private var lastFistY = -1f
+
     override fun onCreate() {
         super.onCreate()
         cameraExecutor = Executors.newSingleThreadExecutor()
@@ -104,6 +119,7 @@ class CameraService : LifecycleService() {
         statusText = "Stopped"
         main.removeCallbacksAndMessages(null)
         removePill()
+        removeCursor()
         try { cameraProvider?.unbindAll() } catch (_: Exception) {}
         try { handLandmarker?.close() } catch (_: Exception) {}
         handLandmarker = null
@@ -234,8 +250,14 @@ class CameraService : LifecycleService() {
         val hands = result.landmarks()
         if (hands.isEmpty()) {
             detector.onNoHand()
+            cursorPose = 0
             return
         }
+        if (GestureSettings.controlMode(this) == ControlMode.CURSOR) {
+            onCursorFrame(hands[0])
+            return
+        }
+        removeCursor()
         //
         val sensitivity = GestureSettings.sensitivity(this)
         detector.fingerHoldMs = sensitivity.fingerHoldMs
@@ -291,6 +313,145 @@ class CameraService : LifecycleService() {
         if (accessibility == null && gesture != HandGesture.PALM_HOLD) {
             statusText = "Accessibility service is off — enable it in Settings"
         }
+    }
+
+    /**
+     * Cursor Mode:
+     *  - Fist: move the cursor (hand position)
+     *  - One finger: click at the cursor
+     *  - Two fingers: go back
+     */
+    private fun onCursorFrame(lm: List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark>) {
+        if (lm.size < 21) return
+        val metrics = resources.displayMetrics
+        val wrist = lm[0]
+        fun extended(tip: Int, pip: Int): Boolean {
+            val t = hypot((lm[tip].x() - wrist.x()).toDouble(), (lm[tip].y() - wrist.y()).toDouble())
+            val p = hypot((lm[pip].x() - wrist.x()).toDouble(), (lm[pip].y() - wrist.y()).toDouble())
+            return t > p * 1.12
+        }
+        val index = extended(8, 6)
+        val middle = extended(12, 10)
+        val ring = extended(16, 14)
+        val pinky = extended(20, 18)
+        val count = listOf(index, middle, ring, pinky).count { it }
+
+        val pose = when {
+            count == 0 -> 1 // fist: move
+            index && !middle && !ring && !pinky -> 2 // one finger: click
+            index && middle && !ring && !pinky -> 3 // two fingers: back
+            else -> 0
+        }
+        val now = SystemClock.uptimeMillis()
+        if (pose != cursorPose) {
+            cursorPose = pose
+            cursorPoseSince = now
+            cursorPoseFired = false
+        }
+
+        if (cursorX < 0f) {
+            cursorX = metrics.widthPixels / 2f
+            cursorY = metrics.heightPixels / 2f
+        }
+
+        // Hold a still fist for 5 seconds to activate / deactivate the cursor.
+        if (pose == 1) {
+            val c = lm[9]
+            val moved = if (lastFistX < 0f) 0f else hypot(
+                (c.x() - lastFistX).toDouble(), (c.y() - lastFistY).toDouble()
+            ).toFloat()
+            lastFistX = c.x()
+            lastFistY = c.y()
+            if (moved > 0.012f || fistStillSince == 0L) {
+                if (moved > 0.012f) fistStillSince = now
+                if (fistStillSince == 0L) fistStillSince = now
+            }
+            if (now - fistStillSince >= 5000L) {
+                fistStillSince = now
+                cursorActive = !cursorActive
+                announce(if (cursorActive) "🖱️ Cursor Active" else "🖱️ Cursor Inactive")
+                if (!cursorActive) removeCursor()
+            }
+        } else {
+            fistStillSince = 0L
+            lastFistX = -1f
+            lastFistY = -1f
+        }
+
+        if (!cursorActive) {
+            statusText = "Cursor Inactive — Hold a fist for 5 seconds to activate"
+            return
+        }
+
+        if (pose == 1) {
+            // Move with the hand centre; mirror X for the front camera.
+            val centre = lm[9]
+            val nx = ((1f - centre.x()) - 0.15f) / 0.70f
+            val ny = (centre.y() - 0.10f) / 0.80f
+            val targetX = nx.coerceIn(0f, 1f) * metrics.widthPixels
+            val targetY = ny.coerceIn(0f, 1f) * metrics.heightPixels
+            cursorX += (targetX - cursorX) * 0.35f
+            cursorY += (targetY - cursorY) * 0.35f
+        }
+
+        statusText = "Cursor Active — Fist moves, 1 finger clicks, 2 fingers back"
+        main.post { showCursor(cursorX, cursorY) }
+
+        if (!cursorPoseFired && now - cursorPoseSince >= 180L) {
+            when (pose) {
+                2 -> {
+                    cursorPoseFired = true
+                    GestureAccessibilityService.instance?.tapAt(cursorX, cursorY)
+                    announce("☝️ Click")
+                }
+                3 -> {
+                    cursorPoseFired = true
+                    GestureAccessibilityService.instance?.goBack()
+                    announce("✌️ Back")
+                }
+            }
+        }
+    }
+
+    private fun showCursor(x: Float, y: Float) {
+        if (!Settings.canDrawOverlays(this)) return
+        val wm = getSystemService(WindowManager::class.java) ?: return
+        windowManager = wm
+        if (cursor == null) {
+            val view = View(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(0xCC38BDF8.toInt())
+                    setStroke(dp(3), 0xFFFFFFFF.toInt())
+                }
+                elevation = dp(10).toFloat()
+            }
+            val params = WindowManager.LayoutParams(
+                dp(34), dp(34),
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                PixelFormat.TRANSLUCENT
+            ).apply { gravity = Gravity.TOP or Gravity.START }
+            cursor = view
+            cursorParams = params
+            try { wm.addView(view, params) } catch (_: Exception) { cursor = null; return }
+        }
+        cursorParams?.let { params ->
+            params.x = (x - dp(17)).toInt()
+            params.y = (y - dp(17)).toInt()
+            try { wm.updateViewLayout(cursor, params) } catch (_: Exception) {}
+        }
+    }
+
+    private fun removeCursor() {
+        val view = cursor ?: return
+        main.post {
+            try { windowManager?.removeView(view) } catch (_: Exception) {}
+            if (cursor === view) cursor = null
+        }
+        cursorX = -1f
+        cursorY = -1f
     }
 
     private fun announce(label: String) {

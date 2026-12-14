@@ -57,6 +57,7 @@ class MainActivity : Activity() {
     private lateinit var statGestures: TextView
     private lateinit var statSession: TextView
     private lateinit var statMode: TextView
+    private lateinit var modeButton: Button
     private lateinit var sensitivityButton: Button
     private val actionLabels = mutableMapOf<HandGesture, TextView>()
     private var pulse: ObjectAnimator? = null
@@ -237,6 +238,20 @@ class MainActivity : Activity() {
         gestures.addView(customizeRow("✋", "Open Palm Hold", HandGesture.PALM_HOLD), lp(12))
         gestures.addView(customizeRow("🤟", "Three Fingers Hold", HandGesture.THREE_FINGERS), lp(12))
 
+        modeButton = pillButton("", 0x33FFFFFF.toInt(), TEXT, 46)
+        modeButton.setOnClickListener {
+            val next = GestureSettings.cycleControlMode(this)
+            refreshCustomize()
+            toast(
+                if (next == ControlMode.CURSOR) {
+                    "Cursor Mode: fist moves, 1 finger clicks, 2 fingers back"
+                } else {
+                    "Gesture Mode"
+                }
+            )
+        }
+        gestures.addView(modeButton, lp(16))
+
         sensitivityButton = pillButton("", 0x33FFFFFF.toInt(), TEXT, 46)
         sensitivityButton.setOnClickListener {
             val next = GestureSettings.cycleSensitivity(this)
@@ -344,6 +359,9 @@ class MainActivity : Activity() {
     private fun refreshCustomize() {
         for ((gesture, view) in actionLabels) {
             view.text = "${GestureSettings.actionFor(this, gesture).label}  ›"
+        }
+        if (::modeButton.isInitialized) {
+            modeButton.text = "🖱️ Control Mode: ${GestureSettings.controlMode(this).label}  ›"
         }
         if (::sensitivityButton.isInitialized) {
             sensitivityButton.text = "⚡ Sensitivity: ${GestureSettings.sensitivity(this).label}  ›"

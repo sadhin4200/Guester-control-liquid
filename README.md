@@ -24,6 +24,13 @@ the screen.
 A floating glass button is available while the service runs: tap to pause,
 drag to move, long-press to stop.
 
+## Control Modes
+- **Gesture Mode** — hand gestures perform scroll, like, pause and volume actions.
+- **Cursor Mode** — make a fist and move your hand to move the on-screen
+  cursor; show one finger to click, two fingers to go back. Hold a still fist for 5 seconds to activate or deactivate the cursor.
+  Switch modes from the dashboard; the floating-button permission is required
+  to display the cursor.
+
 ## Customization
 - Tap any gesture in the **Gesture Customization** section to change its
   action (scroll up/down, like, pause/play, volume up, or disabled).

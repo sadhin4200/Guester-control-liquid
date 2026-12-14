@@ -20,6 +20,11 @@ enum class Sensitivity(val label: String, val fingerHoldMs: Long, val thumbHoldM
     RELAXED("Relaxed", 280L, 320L, 850L)
 }
 
+enum class ControlMode(val label: String) {
+    GESTURE("Gesture Mode"),
+    CURSOR("Cursor Mode")
+}
+
 object GestureSettings {
     private const val PREFS = "gesture_settings"
 
@@ -70,8 +75,24 @@ object GestureSettings {
         return next
     }
 
+    fun controlMode(context: Context): ControlMode {
+        val saved = prefs(context).getString("control_mode", null)
+        return ControlMode.values().firstOrNull { it.name == saved } ?: ControlMode.GESTURE
+    }
+
+    fun cycleControlMode(context: Context): ControlMode {
+        val next = if (controlMode(context) == ControlMode.GESTURE) {
+            ControlMode.CURSOR
+        } else {
+            ControlMode.GESTURE
+        }
+        prefs(context).edit().putString("control_mode", next.name).apply()
+        return next
+    }
+
     fun reset(context: Context) {
-        prefs(context).edit().clear().apply()
+        val mode = controlMode(context)
+        prefs(context).edit().clear().putString("control_mode", mode.name).apply()
     }
 
     private fun prefs(context: Context) =
