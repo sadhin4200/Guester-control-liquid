@@ -51,7 +51,7 @@ class CameraService : LifecycleService() {
         const val ACTION_STOP = "com.example.gesturecontrol.STOP"
         private const val CHANNEL_ID = "gesture_control"
         private const val NOTIFICATION_ID = 42
-        private const val FRAME_INTERVAL_MS = 22L      // ~45 fps cap for fast cursor
+        private const val FRAME_INTERVAL_MS = 8L       // ~120 fps cap for ultra-fast cursor
         private const val INFERENCE_TIMEOUT_MS = 1000L // safety reset if a result is lost
 
         @Volatile var isRunning = false
@@ -386,13 +386,14 @@ class CameraService : LifecycleService() {
         if (pose == 1) {
             // Move with the hand centre; mirror X for the front camera.
             val centre = lm[9]
-            val nx = ((1f - centre.x()) - 0.20f) / 0.60f
-            val ny = (centre.y() - 0.15f) / 0.70f
+            // High sensitivity: a small hand movement covers the whole screen.
+            val nx = ((1f - centre.x()) - 0.31f) / 0.38f
+            val ny = (centre.y() - 0.29f) / 0.42f
             val targetX = nx.coerceIn(0f, 1f) * metrics.widthPixels
             val targetY = ny.coerceIn(0f, 1f) * metrics.heightPixels
             // Adaptive smoothing: fast when far, steady when close.
             val dist = kotlin.math.hypot(targetX - cursorX, targetY - cursorY)
-            val alpha = if (dist > 220f) 0.85f else if (dist > 70f) 0.62f else 0.42f
+            val alpha = if (dist > 220f) 0.95f else if (dist > 70f) 0.80f else 0.58f
             cursorX += (targetX - cursorX) * alpha
             cursorY += (targetY - cursorY) * alpha
         }
@@ -421,16 +422,35 @@ class CameraService : LifecycleService() {
         val wm = getSystemService(WindowManager::class.java) ?: return
         windowManager = wm
         if (cursor == null) {
-            val view = View(this).apply {
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(0xCC38BDF8.toInt())
-                    setStroke(dp(3), 0xFFFFFFFF.toInt())
+            val view = object : View(this) {
+                private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = android.graphics.Color.WHITE
+                    style = android.graphics.Paint.Style.FILL
                 }
-                elevation = dp(10).toFloat()
-            }
+                private val stroke = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = android.graphics.Color.BLACK
+                    style = android.graphics.Paint.Style.STROKE
+                    strokeWidth = dp(2).toFloat()
+                    strokeJoin = android.graphics.Paint.Join.ROUND
+                }
+                override fun onDraw(canvas: android.graphics.Canvas) {
+                    // Classic mouse pointer arrow; tip at top-left = click point.
+                    val path = android.graphics.Path().apply {
+                        moveTo(dp(4).toFloat(), dp(2).toFloat())
+                        lineTo(dp(4).toFloat(), dp(30).toFloat())
+                        lineTo(dp(12).toFloat(), dp(23).toFloat())
+                        lineTo(dp(17).toFloat(), dp(34).toFloat())
+                        lineTo(dp(22).toFloat(), dp(32).toFloat())
+                        lineTo(dp(17).toFloat(), dp(21).toFloat())
+                        lineTo(dp(27).toFloat(), dp(21).toFloat())
+                        close()
+                    }
+                    canvas.drawPath(path, fill)
+                    canvas.drawPath(path, stroke)
+                }
+            }.apply { elevation = dp(10).toFloat() }
             val params = WindowManager.LayoutParams(
-                dp(34), dp(34),
+                dp(32), dp(38),
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
@@ -441,8 +461,8 @@ class CameraService : LifecycleService() {
             try { wm.addView(view, params) } catch (_: Exception) { cursor = null; return }
         }
         cursorParams?.let { params ->
-            params.x = (x - dp(17)).toInt()
-            params.y = (y - dp(17)).toInt()
+            params.x = (x - dp(4)).toInt()
+            params.y = (y - dp(2)).toInt()
             try { wm.updateViewLayout(cursor, params) } catch (_: Exception) {}
         }
     }
