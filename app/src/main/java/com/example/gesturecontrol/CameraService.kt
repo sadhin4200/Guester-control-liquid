@@ -51,7 +51,7 @@ class CameraService : LifecycleService() {
         const val ACTION_STOP = "com.example.gesturecontrol.STOP"
         private const val CHANNEL_ID = "gesture_control"
         private const val NOTIFICATION_ID = 42
-        private const val FRAME_INTERVAL_MS = 40L      // ~25 fps cap
+        private const val FRAME_INTERVAL_MS = 22L      // ~45 fps cap for fast cursor
         private const val INFERENCE_TIMEOUT_MS = 1000L // safety reset if a result is lost
 
         @Volatile var isRunning = false
@@ -386,18 +386,21 @@ class CameraService : LifecycleService() {
         if (pose == 1) {
             // Move with the hand centre; mirror X for the front camera.
             val centre = lm[9]
-            val nx = ((1f - centre.x()) - 0.15f) / 0.70f
-            val ny = (centre.y() - 0.10f) / 0.80f
+            val nx = ((1f - centre.x()) - 0.20f) / 0.60f
+            val ny = (centre.y() - 0.15f) / 0.70f
             val targetX = nx.coerceIn(0f, 1f) * metrics.widthPixels
             val targetY = ny.coerceIn(0f, 1f) * metrics.heightPixels
-            cursorX += (targetX - cursorX) * 0.35f
-            cursorY += (targetY - cursorY) * 0.35f
+            // Adaptive smoothing: fast when far, steady when close.
+            val dist = kotlin.math.hypot(targetX - cursorX, targetY - cursorY)
+            val alpha = if (dist > 220f) 0.85f else if (dist > 70f) 0.62f else 0.42f
+            cursorX += (targetX - cursorX) * alpha
+            cursorY += (targetY - cursorY) * alpha
         }
 
         statusText = "Cursor Active — Fist moves, 1 finger clicks, 2 fingers back"
         main.post { showCursor(cursorX, cursorY) }
 
-        if (!cursorPoseFired && now - cursorPoseSince >= 180L) {
+        if (!cursorPoseFired && now - cursorPoseSince >= 100L) {
             when (pose) {
                 2 -> {
                     cursorPoseFired = true
