@@ -8,6 +8,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -40,3 +42,14 @@ jobs:
           name: GestureControl-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Publish APK to latest release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk GestureControl.apk
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest GestureControl.apk --clobber
+          else
+            gh release create latest GestureControl.apk --title "GestureControl - Latest APK" --notes "Tap GestureControl.apk to download and install directly."
+          fi
